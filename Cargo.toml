@@ -22,7 +22,7 @@ hush-linux = { path = "crates/hush-linux" }
 hush-macos = { path = "crates/hush-macos" }
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 hush-engine = { path = "crates/hush-engine" }
-libc = "0.2"
+signal-hook = "0.3"
 
 [workspace]
 resolver = "3"

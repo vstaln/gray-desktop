@@ -659,7 +659,7 @@ fn main() {
         Some("status") => println!("{}", status()),
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         Some("host") => {
-            signals::clean_up_on_exit(true);
+            signals::clean_up_on_exit();
             if let Err(e) = platform().and_then(host::serve) {
                 eprintln!("desktop host: {e}");
                 std::process::exit(1);
