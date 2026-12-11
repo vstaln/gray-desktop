@@ -1,0 +1,28 @@
+[package]
+name = "hush-linux"
+description = "The Linux platform for Hush: AT-SPI accessibility, and input that stays off the user's display"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hush-core = { path = "../hush-core" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ab_glyph = "0.2"
+futures-util = { version = "0.3", default-features = false, features = ["std", "async-await-macro"] }
+jpeg-decoder = { version = "0.3", default-features = false }
+jpeg-encoder = "0.7"
+serde = "1"
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+x11rb = { version = "0.14", features = ["composite", "xtest"] }
+zbus = "5.19"
+
+[dev-dependencies]
+# Tests drive real apps through the engine, as an agent would.
+hush-engine = { path = "../hush-engine" }
+
+[lints]
+workspace = true
