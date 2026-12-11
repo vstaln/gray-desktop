@@ -155,10 +155,7 @@ impl<P: Platform> Engine<P> {
             if self.platform.windows(&found)?.is_empty() {
                 return self
                     .menus_without_window(&found, &parsed, steps)
-                    .map(|report| Batch {
-                        report,
-                        stopped: None,
-                    });
+                    .map(|report| Batch { report });
             }
             // Another agent holds the window: New Window still goes through
             // the app's menu bar, so this agent can get a window of its own,
@@ -202,10 +199,7 @@ impl<P: Platform> Engine<P> {
                     }
                     None => return Err(held),
                 };
-                return Ok(Batch {
-                    report,
-                    stopped: None,
-                });
+                return Ok(Batch { report });
             }
         }
         let window_title = window;
@@ -553,10 +547,7 @@ impl<P: Platform> Engine<P> {
                     "# window \"{}\" is gone ({error}); {next}",
                     window.title
                 );
-                return Ok(Batch {
-                    report: out,
-                    stopped,
-                });
+                return Ok(Batch { report: out });
             }
         };
         self.worked_in.insert(app.pid.unwrap_or(0), window.id);
@@ -601,10 +592,7 @@ impl<P: Platform> Engine<P> {
                 }
             }
         }
-        Ok(Batch {
-            report: out,
-            stopped,
-        })
+        Ok(Batch { report: out })
     }
 
     /// Runs one step. Returns how the app settled, when it was waited for.
@@ -1043,11 +1031,9 @@ impl<P: Platform> Engine<P> {
     }
 }
 
-/// What a batch did: the report an agent reads, and the index of the step
-/// that stopped it with the reason, if one did.
+/// What a batch did: the report an agent reads.
 pub(crate) struct Batch {
     pub(crate) report: String,
-    pub(crate) stopped: Option<(usize, Error)>,
 }
 
 /// What a window shows, to compare two reads of it: each element's role,
@@ -1144,4 +1130,3 @@ fn found<H: Clone + Eq + std::hash::Hash>(element: &Element, mirror: &Mirror<H>)
         ),
     }
 }
-

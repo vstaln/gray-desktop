@@ -5,6 +5,8 @@
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod host;
 mod hush;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod signals;
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -355,6 +357,7 @@ fn windows() -> Result<String, String> {
     Err("no window backend — install xdotool or wmctrl".into())
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn limits() -> Result<hush_core::Limits, String> {
     let path = state_dir().join("limits");
     match std::fs::read_to_string(&path) {
@@ -656,7 +659,7 @@ fn main() {
         Some("status") => println!("{}", status()),
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         Some("host") => {
-            host::clean_up_on_exit();
+            signals::clean_up_on_exit(true);
             if let Err(e) = platform().and_then(host::serve) {
                 eprintln!("desktop host: {e}");
                 std::process::exit(1);

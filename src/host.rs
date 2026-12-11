@@ -1,4 +1,4 @@
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -19,8 +19,8 @@ const START_LIMIT: Duration = Duration::from_secs(3);
 pub fn socket() -> PathBuf {
     hush_linux::runtime::dir()
         .or_else(|_| {
-            let home = std::env::var_os("HOME").ok_or(io::ErrorKind::NotFound)?;
-            Ok::<_, io::Error>(PathBuf::from(home))
+            let home = std::env::var_os("HOME").ok_or(std::io::ErrorKind::NotFound)?;
+            Ok::<_, std::io::Error>(PathBuf::from(home))
         })
         .map(|dir| dir.join("gray-desktop.sock"))
         .unwrap_or_else(|_| PathBuf::from(".gray-desktop.sock"))
@@ -186,27 +186,6 @@ fn exit(path: &PathBuf) -> ! {
     #[cfg(target_os = "macos")]
     hush_macos::release_lane();
     std::process::exit(0)
-}
-
-pub fn clean_up_on_exit() {
-    use std::mem::MaybeUninit;
-    unsafe {
-        let mut set = MaybeUninit::<libc::sigset_t>::uninit();
-        libc::sigemptyset(set.as_mut_ptr());
-        for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
-            libc::sigaddset(set.as_mut_ptr(), signal);
-        }
-        let set = set.assume_init();
-        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
-        std::thread::spawn(move || {
-            let mut signal = 0;
-            libc::sigwait(&set, &mut signal);
-            #[cfg(target_os = "macos")]
-            hush_macos::release_lane();
-            let _ = std::fs::remove_file(socket());
-            std::process::exit(128 + signal);
-        });
-    }
 }
 
 #[derive(Default)]

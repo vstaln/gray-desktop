@@ -1,4 +1,7 @@
-use hush_core::{Platform, Ref, step, timeline};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use hush_core::{Platform, Ref};
+use hush_core::{step, timeline};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use hush_engine::{Engine, ObserveOptions};
 use serde_json::{Value, json};
 
@@ -50,6 +53,7 @@ pub fn tools() -> Vec<Value> {
     ]
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn call<P: Platform>(engine: &mut Engine<P>, name: &str, args: &Value) -> Value {
     match run(engine, name, args) {
         Ok(v) => v,
@@ -57,6 +61,7 @@ pub fn call<P: Platform>(engine: &mut Engine<P>, name: &str, args: &Value) -> Va
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn text(s: String) -> Result<Value, String> {
     let s = if s.trim().is_empty() {
         "done".to_owned()
@@ -66,10 +71,12 @@ fn text(s: String) -> Result<Value, String> {
     Ok(json!({"content": s}))
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn picture(jpeg: &[u8]) -> Value {
     json!({"mime": "image/jpeg", "data_base64": base64(jpeg)})
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn run<P: Platform>(engine: &mut Engine<P>, name: &str, args: &Value) -> Result<Value, String> {
     let string = |key: &str| args.get(key).and_then(Value::as_str);
     let flag = |key: &str| args.get(key).and_then(Value::as_bool) == Some(true);
@@ -133,6 +140,7 @@ fn run<P: Platform>(engine: &mut Engine<P>, name: &str, args: &Value) -> Result<
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn scale_note(scale: f64) -> String {
     if (scale - 1.0).abs() < 0.01 {
         String::new()
@@ -141,6 +149,7 @@ fn scale_note(scale: f64) -> String {
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn strings(args: &Value, key: &str) -> Result<Vec<String>, String> {
     args.get(key)
         .and_then(Value::as_array)

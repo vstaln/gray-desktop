@@ -191,7 +191,6 @@ impl<P: Platform> Platform for std::sync::Arc<P> {
     fn play(&self, app: &AppInfo, window: &WindowInfo, events: &[Timed]) -> Result<Played> {
         (**self).play(app, window, events)
     }
-
 }
 
 /// Errors are read by a model, so each says what happened and, where it

@@ -351,7 +351,6 @@ fn key(app: &AppInfo, window: &WindowInfo) -> (u32, u64) {
     (app.pid.unwrap_or(0), window.id)
 }
 
-
 /// How long a read of a window whose app has reported nothing since stands
 /// in for a fresh one. Apps report every change they make; this bounds a
 /// change one makes without saying so (a timer redrawing a label).
