@@ -1,7 +1,7 @@
 <div align="center">
   <img alt="gray-desktop" src="assets/icon.svg" width="120" height="120" />
   <h1>gray-desktop</h1>
-  <p><strong>Desktop UI automation — screenshot, click, type, key chords, window list.</strong></p>
+  <p><strong>Desktop computer use — accessibility outlines, batched steps, diffs, a hidden lane.</strong></p>
   <p>
     <a href="https://gray.alignment.id">Website</a> ·
     <a href="https://github.com/vstaln/gray-desktop">Source</a> ·
@@ -19,28 +19,77 @@
 gray plugin install desktop
 ```
 
-`gray-desktop` gives the agent eyes and hands on the GUI session.
+`gray-desktop` gives the agent eyes and hands on the GUI session. It reads a
+window as a short outline with refs (`b3 button "Save"`), runs a batch of
+steps in one call and answers with only what changed. Apps the agent opens
+run in the background, so your screen, pointer and focus stay yours.
+
+The engine is [Hush](https://github.com/OgnjenAdzic28/hush), vendored under
+`crates/`.
 
 ## Tools
 
 | Tool | What it does |
 |---|---|
-| `desktop_shot` | Screenshot to a PNG. |
-| `desktop_click` | Click at coordinates / on a window. |
-| `desktop_type` | Type text into the focused window. |
-| `desktop_key` | Press a key chord (`ctrl+l`, `return`, …). |
-| `desktop_windows` | List open windows. |
+| `desktop_apps` | Running apps, or installed ones matching a query. |
+| `desktop_observe` | Outline of an app's window, then only the changes; `focus` on one ref. Starts an installed app in the background. |
+| `desktop_act` | Run a batch of steps (`click b3`, `type t1 "hi"`, `key ctrl+s`, `menu File > Save`, `pick`, `scroll`, `drag`, `wait`, …) and return the change. |
+| `desktop_see` | JPEG of one window or one element. |
+| `desktop_timeline` | Key and pointer events on a millisecond schedule: games, music, drags, holds. |
+| `desktop_shot` | Screenshot the screen (or a region); with `app`, the app's window in the background. |
+| `desktop_click` | Click at coordinates; with `app`, inside that window in the background. |
+| `desktop_type` | Type text, then optional keys; with `app`, into that window. |
+| `desktop_key` | Press a key chord (`ctrl+l`, `Return`, …); with `app`, in that window. |
+| `desktop_windows` | List open windows on the screen. |
+
+The first five work through accessibility. The last five are the fallback
+for things without an accessibility tree (games, canvas apps); pass `app`
+and they go through the engine instead of the real screen. The whole list
+is about 1.4k tokens.
+
+Steps wait for the app to settle on accessibility events, not on fixed
+sleeps. A round of `act` plus `observe` takes roughly 60–70 ms plus 15–20
+ms on a laptop.
+
+## How it runs
+
+Each gray session's sidecar keeps one connection to a per-user host
+(`desktop host`, socket `$XDG_RUNTIME_DIR/gray-desktop.sock`). Every
+connection gets its own engine, so refs and diffs carry across calls. The
+lane, accessibility watchers and window leases are shared across sessions,
+so two agents never type into the same window at once. The host starts on
+the first call, exits after 10 idle minutes, and is replaced when the binary
+changes. If the host dies, the next call says so and the agent observes
+again. Set `GRAY_DESKTOP_NO_HOST=1` to run the engine inside the sidecar.
+
+On Linux, apps the agent starts run on the lane, a hidden Xvfb display
+(`:64`–`:127`), whether your desktop is X11 or Wayland. Apps already on your
+screen only take accessibility actions (click, set, type, select, menus);
+keys and pointer input to them are refused.
+
+## Limits
+
+Decide what agents may touch, app by app, in `~/.gray/desktop/limits`:
+
+```text
+never 1Password, Keychain Access, Messages   # agents can't see these
+read Terminal, Mail                          # agents can read these, not act on them
+only Notes, TextEdit, Terminal, Mail         # with an only line, every other app is off limits
+confirm Delete, Buy, Pay                     # agents ask you before pressing these, in any app
+confirm Mail: Send                           # or in one app
+```
 
 ## Platform support
 
-| OS | Mechanism |
-|---|---|
-| Linux/X11 | `scrot`\|`import` (ImageMagick) + `xdotool`, `wmctrl` for windows |
-| macOS | `screencapture` + `cliclick` or `osascript` for input |
-| Wayland / headless / other | honest unsupported error — nothing faked |
+| OS | Engine | Fallback (no `app`) |
+|---|---|---|
+| Linux | AT-SPI, lane on Xvfb | `scrot`\|`import` + `xdotool`, `wmctrl` (X11) |
+| macOS | AX; grant Accessibility and Screen Recording | `screencapture` + `cliclick` or `osascript` |
+| Windows / other | — | honest unsupported error — nothing faked |
 
-Missing binaries report install hints (`apt install xdotool`, `brew
-install cliclick`, …) instead of failing opaquely.
+Linux needs `at-spi2-core` (the accessibility bus) and `Xvfb` for the lane;
+`ffmpeg` isn't needed, since Hush's recorder is left out. Missing binaries
+report install hints instead of failing opaquely.
 
 ## Build from source
 
@@ -49,6 +98,9 @@ cargo build --release
 gray plugin check ./target/release/desktop
 ```
 
+The workspace pins Rust 1.100 (`rust-toolchain.toml`).
+
 ## License
 
-MIT
+MIT. Includes Hush, Copyright (c) 2026 Ognjen Adzic and the Hush
+contributors, MIT; see [LICENSE](LICENSE) and [NOTICE](NOTICE).
