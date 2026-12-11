@@ -12,8 +12,6 @@ use hush_core::{
     Reason, Ref, Result, Role, Step, WindowInfo, timeline,
 };
 
-use hush_core::cursor::Gesture;
-
 use crate::mirror::Mirror;
 use crate::route::route;
 use crate::{Engine, OUTLINE_BUDGET, key, wait};
@@ -261,17 +259,6 @@ impl<P: Platform> Engine<P> {
                 (false, false) => Ok(step.clone()),
             };
             let before = self.mirror(&app, &window).current.lines.clone();
-            let step_started = Instant::now();
-            // A step that can't find its element is captioned as written,
-            // so the movie of a failed test ends on it.
-            if step.is_err() && self.recording.is_some() {
-                // Unless it names a password field: its text may be a secret.
-                let text = match steps[i].contains("password ") {
-                    true => "a step on a password field".to_owned(),
-                    false => steps[i].clone(),
-                };
-                crate::record::caption(&mut self.recording, key, step_started, text);
-            }
             let ran = step.and_then(|step| {
                 // The check must see the window as the step will: read it
                 // again for a ref the last read didn't have, and before any
@@ -291,11 +278,6 @@ impl<P: Platform> Engine<P> {
                     agreed[i],
                     &steps[i],
                 )?;
-                // Captioned as it starts, so a step that fails is in the movie.
-                if self.recording.is_some() {
-                    let text = caption(&steps[i], filled[i], &step, self.mirror(&app, &window));
-                    crate::record::caption(&mut self.recording, key, step_started, text);
-                }
                 // A menu item takes effect when its menu finishes closing
                 // (about 200 ms on macOS): a click on Apply right after
                 // choosing Medium applied the value from before.
@@ -405,7 +387,6 @@ impl<P: Platform> Engine<P> {
                             stopped = Some((i, error));
                             break;
                         }
-                        self.follow(&app, &window, &opened);
                         moved = Some((i, opened.title.clone()));
                         window = opened;
                         key = opened_key;
@@ -495,7 +476,6 @@ impl<P: Platform> Engine<P> {
                     called(&next.title),
                     naming(&next.title)
                 );
-                self.follow(&app, &window, &next);
                 window = next;
                 key = next_key;
             } else {
@@ -539,7 +519,6 @@ impl<P: Platform> Engine<P> {
                         window.title, next.title
                     )
                 };
-                self.follow(&app, &window, &next);
                 window = next;
                 key = next_key;
                 read = self.read_noting(&app, &window);
@@ -686,22 +665,7 @@ impl<P: Platform> Engine<P> {
                 let events = timeline::drag(start, end);
                 let pace = self.paces.entry(app.pid.unwrap_or(0)).or_default();
                 let pending = wait::begin(&self.platform, app, pace);
-                let pressed = Instant::now();
                 self.platform.play(app, window, &events)?;
-                if self.is_recording(app, window) {
-                    let released = Instant::now();
-                    let started = self.recording_elapsed(released);
-                    crate::record::mark(
-                        &mut self.recording,
-                        key(app, window),
-                        pressed,
-                        start,
-                        Gesture::Drag {
-                            to: end,
-                            until: started,
-                        },
-                    );
-                }
                 let outcome = pending.finish(
                     &self.platform,
                     app,
@@ -834,16 +798,6 @@ impl<P: Platform> Engine<P> {
                     return Err(Error::Unsupported(why));
                 }
                 let route = route(step, node, |handle| self.platform.read_by_sight(handle))?;
-                let gesture = gesture_at(step, &node);
-                if let Some((point, gesture)) = gesture {
-                    crate::record::mark(
-                        &mut self.recording,
-                        key(app, window),
-                        Instant::now(),
-                        point,
-                        gesture,
-                    );
-                }
                 let pace = self.paces.entry(app.pid.unwrap_or(0)).or_default();
                 let pending = wait::begin(&self.platform, app, pace);
                 match self.platform.perform(app, window, route.first) {
@@ -1096,44 +1050,6 @@ pub(crate) struct Batch {
     pub(crate) stopped: Option<(usize, Error)>,
 }
 
-/// A recording's caption for a step, as a person reads it: elements by what
-/// the outline shows, a kept value as its `{name}` (as the agent wrote it),
-/// and text typed into a password field as dots.
-fn caption<H: Clone + Eq + std::hash::Hash>(
-    written: &str,
-    filled: bool,
-    step: &Step,
-    mirror: &Mirror<H>,
-) -> String {
-    let (mut shown, named) = match filled.then(|| as_written(written)).flatten() {
-        Some(found) => found,
-        None => (step.clone(), Vec::new()),
-    };
-    // Into a password field: by ref, or wherever the focus is (after a
-    // click into one).
-    let secret = |r: Option<Ref>| {
-        r.or(mirror.current.focused)
-            .and_then(|r| mirror.node(r))
-            .is_some_and(|node| node.role == hush_core::Role::SecureField)
-    };
-    match (step, &mut shown) {
-        (Step::Type { into, .. }, Step::Type { text, .. }) if secret(*into) => {
-            *text = "••••".into();
-        }
-        (Step::Set { r, .. }, Step::Set { value, .. }) if secret(Some(*r)) => {
-            *value = "••••".into();
-        }
-        _ => {}
-    }
-    shown.write(&mut |r| {
-        if let Some((_, locator)) = named.iter().find(|(stand_in, _)| *stand_in == r) {
-            return locator.clone();
-        }
-        hush_core::Locator::of(&mirror.current.lines, r)
-            .map_or_else(|| r.to_string(), |locator| locator.to_string())
-    })
-}
-
 /// What a window shows, to compare two reads of it: each element's role,
 /// name and value.
 fn fingerprint<H>(snapshot: &hush_core::Snapshot<H>) -> u64 {
@@ -1229,25 +1145,3 @@ fn found<H: Clone + Eq + std::hash::Hash>(element: &Element, mirror: &Mirror<H>)
     }
 }
 
-/// Where a step acts and how, for a recording's cursor: clicks at their
-/// point, and steps that type into, set or scroll an element at its center.
-fn gesture_at<'a, H: 'a>(
-    step: &Step,
-    node: &impl Fn(Ref) -> Result<&'a hush_core::Node<H>>,
-) -> Option<((f64, f64), Gesture)> {
-    let center = |r: Ref| node(r).ok()?.frame.map(|f| f.center());
-    match step {
-        Step::Click { target, .. } => {
-            Some((crate::route::point(target, node).ok()?, Gesture::Click))
-        }
-        Step::Scroll { target, .. } => {
-            Some((crate::route::point(target, node).ok()?, Gesture::Point))
-        }
-        Step::Set { r, .. }
-        | Step::Select { r }
-        | Step::Focus { r }
-        | Step::Show { r }
-        | Step::Type { into: Some(r), .. } => Some((center(*r)?, Gesture::Point)),
-        _ => None,
-    }
-}

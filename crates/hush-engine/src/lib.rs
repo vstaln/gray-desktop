@@ -8,10 +8,8 @@ mod handoff;
 mod journal;
 mod leases;
 mod mirror;
-mod record;
 mod route;
 mod target;
-mod testing;
 mod timeline;
 mod view;
 mod wait;
@@ -27,7 +25,6 @@ use hush_core::{
 
 pub use leases::{HOLD, Lease, Leases};
 use mirror::Mirror;
-pub use testing::{Failure, TestRun};
 pub use view::{Mark, XRay};
 
 /// Token budget for a full outline before its largest parts are folded
@@ -49,7 +46,6 @@ pub struct Engine<P: Platform> {
     mirrors: HashMap<(u32, u64), Mirror<P::Handle>>,
     paces: HashMap<u32, Pace>,
     options: OutlineOptions,
-    recording: Option<record::Recording>,
     journal: journal::Journal,
     /// What the user allows agents to do, app by app.
     limits: Limits,
@@ -90,7 +86,6 @@ impl<P: Platform> Engine<P> {
             mirrors: HashMap::new(),
             paces: HashMap::new(),
             options: OutlineOptions::default(),
-            recording: None,
             journal: journal::Journal::default(),
             limits: Limits::default(),
             kept: HashMap::new(),
@@ -339,34 +334,12 @@ impl<P: Platform> Engine<P> {
         })
     }
 
-    /// Forgets every window read, what was done, and a running recording,
+    /// Forgets every window read and what was done,
     /// as if the session were new.
     pub fn forget(&mut self) {
         self.mirrors.clear();
         self.kept.clear();
         self.journal = journal::Journal::default();
-        if let Some(recording) = self.recording.take() {
-            self.platform.record_cancel(recording.id());
-        }
-    }
-
-    /// The current outline lines of a window, read now.
-    pub(crate) fn lines(
-        &mut self,
-        app: &str,
-        window: Option<&str>,
-    ) -> Result<Vec<hush_core::outline::Line>> {
-        let (app, window) = self.target(app, window)?;
-        let snapshot = self.platform.read(&app, &window)?;
-        let mirror = match self.mirrors.entry(key(&app, &window)) {
-            Entry::Occupied(entry) => {
-                let mirror = entry.into_mut();
-                mirror.update(snapshot, &self.options);
-                mirror
-            }
-            Entry::Vacant(entry) => entry.insert(Mirror::new(snapshot, &self.options)),
-        };
-        Ok(mirror.current.lines.clone())
     }
 
     pub fn platform(&self) -> &P {
@@ -378,8 +351,6 @@ fn key(app: &AppInfo, window: &WindowInfo) -> (u32, u64) {
     (app.pid.unwrap_or(0), window.id)
 }
 
-#[cfg(test)]
-mod tests;
 
 /// How long a read of a window whose app has reported nothing since stands
 /// in for a fresh one. Apps report every change they make; this bounds a

@@ -9,10 +9,6 @@ mod apps;
 #[cfg(target_os = "linux")]
 mod bus;
 #[cfg(target_os = "linux")]
-mod caption_art;
-#[cfg(target_os = "linux")]
-mod cursor_art;
-#[cfg(target_os = "linux")]
 mod input;
 #[cfg(target_os = "linux")]
 mod installed;
@@ -24,8 +20,6 @@ mod lane;
 mod platform;
 #[cfg(target_os = "linux")]
 mod read;
-#[cfg(target_os = "linux")]
-mod record;
 #[cfg(any(target_os = "linux", test))]
 mod roles;
 #[cfg(target_os = "linux")]
@@ -33,13 +27,9 @@ pub mod runtime;
 #[cfg(target_os = "linux")]
 mod screen;
 #[cfg(target_os = "linux")]
-mod setup;
-#[cfg(target_os = "linux")]
 mod watch;
 
 #[cfg(target_os = "linux")]
 pub use bus::Element;
 #[cfg(target_os = "linux")]
 pub use platform::LinuxPlatform;
-#[cfg(target_os = "linux")]
-pub use setup::{Readiness, readiness};

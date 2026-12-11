@@ -11,6 +11,8 @@ path = "src/lib.rs"
 [[bin]]
 name = "desktop"
 path = "src/main.rs"
+[lints]
+workspace = true
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
 hush-core = { path = "crates/hush-core" }

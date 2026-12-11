@@ -133,29 +133,6 @@ pub trait Platform {
         ))
     }
 
-    /// Starts recording the window to a movie, without touching the user's
-    /// screen. Returns an id for `record_stop`.
-    fn record_start(&self, _window: &WindowInfo) -> Result<u64> {
-        Err(Error::Unsupported("this platform can't record yet".into()))
-    }
-
-    /// Stops recording `id` and writes the movie to `out`, with an agent
-    /// cursor drawn from `marks` and labelled `label` (none when empty), and
-    /// `captions` along the bottom. Returns a line saying what was written.
-    fn record_stop(
-        &self,
-        _id: u64,
-        _marks: &[crate::cursor::Mark],
-        _captions: &[crate::caption::Caption],
-        _label: &str,
-        _out: &std::path::Path,
-    ) -> Result<String> {
-        Err(Error::Unsupported("this platform can't record yet".into()))
-    }
-
-    /// Stops recording `id` and throws its frames away.
-    fn record_cancel(&self, _id: u64) {}
-
     /// Whether the element was read from the window's pixels, so that only
     /// the pointer and the keyboard reach it.
     fn read_by_sight(&self, _handle: &Self::Handle) -> bool {
@@ -214,22 +191,7 @@ impl<P: Platform> Platform for std::sync::Arc<P> {
     fn play(&self, app: &AppInfo, window: &WindowInfo, events: &[Timed]) -> Result<Played> {
         (**self).play(app, window, events)
     }
-    fn record_start(&self, window: &WindowInfo) -> Result<u64> {
-        (**self).record_start(window)
-    }
-    fn record_cancel(&self, id: u64) {
-        (**self).record_cancel(id)
-    }
-    fn record_stop(
-        &self,
-        id: u64,
-        marks: &[crate::cursor::Mark],
-        captions: &[crate::caption::Caption],
-        label: &str,
-        out: &std::path::Path,
-    ) -> Result<String> {
-        (**self).record_stop(id, marks, captions, label, out)
-    }
+
 }
 
 /// Errors are read by a model, so each says what happened and, where it

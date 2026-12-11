@@ -2,8 +2,6 @@
 //! steps and settle rules, plus the `Platform` trait each OS backend
 //! implements. Nothing here touches an OS API.
 
-pub mod caption;
-pub mod cursor;
 pub mod diff;
 pub mod glyphs;
 pub mod key;
@@ -18,7 +16,6 @@ pub mod reader;
 pub mod refs;
 pub mod settle;
 pub mod step;
-pub mod test_file;
 pub mod timeline;
 
 #[cfg(test)]
