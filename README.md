@@ -1,7 +1,7 @@
 <div align="center">
   <img alt="gray-desktop" src="assets/icon.svg" width="120" height="120" />
-  <h1>gray-desktop</h1>
-  <p><strong>Desktop computer use — accessibility outlines, batched steps, diffs, a hidden lane.</strong></p>
+  <h1>Gray Computer Use</h1>
+  <p><strong>Accessibility outlines, batched steps, diffs, a hidden lane.</strong></p>
   <p>
     <a href="https://gray.alignment.id">Website</a> ·
     <a href="https://github.com/vstaln/gray-desktop">Source</a> ·
@@ -24,8 +24,18 @@ window as a short outline with refs (`b3 button "Save"`), runs a batch of
 steps in one call and answers with only what changed. Apps the agent opens
 run in the background, so your screen, pointer and focus stay yours.
 
-The engine is [Hush](https://github.com/OgnjenAdzic28/hush), vendored under
+Gray Computer Use is built on [Hush](https://github.com/OgnjenAdzic28/hush), vendored under
 `crates/`.
+
+## Desktop session
+
+Run `gray desktop session APP` with an app name or PID, then enter one task per line. Use `/quit` to exit. This mode uses the Claude subscription provider with Sonnet 5.5 High. It keeps one bare Gray session open and sends the current accessibility outline to the model with each task. Only use it for windows whose contents you are comfortable sharing with the provider and storing in Gray history.
+
+The planner returns up to 16 actions per batch. It checks the outline again before acting. It can follow a uniquely identified new dialog, for at most three batches. It prints the changes rather than asking the model to review them.
+
+On Linux, an explicitly requested label missing from the accessibility outline can be clicked by local OCR on the private display. This needs Python 3, RapidOCR (`rapidocr_onnxruntime`), OpenCV and `timeout`. The Rust controller checks that the OCR match is unique at two scales and that the image has not changed. Visual clicks are disabled with confirmation rules. It never falls back to clicking the user's main screen.
+
+`GRAY_DESKTOP_OFFICE_LANE=1` enables a separate experimental keyboard fallback for inaccessible LibreOffice Writer and Calc documents on an isolated Linux lane with `xdotool`. Use it only with disposable documents. It requires the focused document PID and no configured limits. It sees the title, not the document contents. It does not verify the resulting edits.
 
 ## Tools
 

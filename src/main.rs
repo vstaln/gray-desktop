@@ -5,6 +5,9 @@
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod host;
 mod hush;
+#[cfg(target_os = "linux")]
+mod office;
+mod session;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod signals;
 
@@ -505,7 +508,7 @@ fn tool(desk: &mut Desk, name: &str, args: &Value) -> Value {
 
 fn status() -> String {
     format!(
-        "desktop\n  os: {}\n  shot: {}\n  input: {}",
+        "Gray Computer Use\n  os: {}\n  shot: {}\n  input: {}",
         if is_macos() {
             "macOS"
         } else if cfg!(windows) {
@@ -544,7 +547,8 @@ fn status() -> String {
 
 fn usage() -> String {
     format!(
-        "desktop — screen control.\n  \
+        "Gray Computer Use\n  \
+        desktop session APP       Sonnet 5.5 High, one task per line; /quit to exit\n  \
         desktop status            backend probe\n  \
         desktop windows           list visible windows\n  \
         desktop shot [path]       screenshot → PNG path\n  \
@@ -672,7 +676,18 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        Some("-h" | "--help" | "help") => println!("{}", status()),
+        Some("-h" | "--help" | "help") => println!("{}", usage()),
+        Some("session") => {
+            if let Err(e) = args
+                .get(1)
+                .filter(|_| args.len() == 2)
+                .ok_or_else(|| "usage: gray desktop session APP".to_string())
+                .and_then(|app| session::session(app))
+            {
+                eprintln!("{e}");
+                std::process::exit(1)
+            }
+        }
         _ => {
             if args.is_empty() {
                 if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
