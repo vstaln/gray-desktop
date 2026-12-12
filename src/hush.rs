@@ -21,7 +21,7 @@ pub fn tools() -> Vec<Value> {
             "description": "List running apps, or find running and installed apps by name.",
             "parameters": {"type": "object", "properties": {"query": {"type": "string"}}}}),
         json!({"name": "desktop_observe", "label": "Observed", "preview": "{app} · {window} · {focus}",
-            "description": "Outline of an app's window: one line per element, each with a ref like b3 or t1 for \
+            "description": "Inspect an unfamiliar window. For known controls use desktop_act directly. Returns refs like b3 or t1 for \
                 desktop_act. Later calls return only what changed; long parts are folded, pass focus to open one. \
                 An installed app named exactly starts in the background.",
             "parameters": {"type": "object", "properties": {
@@ -30,9 +30,9 @@ pub fn tools() -> Vec<Value> {
                 "full": {"type": "boolean", "description": "The whole outline instead of changes"}},
                 "required": ["app"]}}),
         json!({"name": "desktop_act", "label": "Acted", "preview": "{app}\n{steps}",
-            "description": format!("Run steps in an app's window in the background, without touching the user's \
-                focus, pointer or clipboard. Each step waits until the app settles; the batch stops at the first \
-                failure and returns what changed. Put several steps in one call. Steps: {}", step::SYNTAX),
+            "description": format!("Batch known, unambiguous controls directly without observing first, e.g. click Settings. \
+                Runs in the background without touching focus, pointer or clipboard. Waits for each step; stops at the first \
+                failure and returns changes. Inspect first if the target or state is uncertain. Steps: {}", step::SYNTAX),
             "parameters": {"type": "object", "properties": {
                 "app": app, "steps": {"type": "array", "items": {"type": "string"}}, "window": window,
                 "see": {"type": "boolean", "description": "Also return a screenshot after the steps"}},
