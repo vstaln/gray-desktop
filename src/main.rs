@@ -1,47 +1,58 @@
-//! desktop — desktop UI automation: screenshot + click + type + key.
-//! Linux/X11: scrot|import + xdotool. macOS: screencapture + cliclick or
-//! osascript. Wayland and Windows report honest "no backend" errors.
+//! desktop — desktop computer use: accessibility outlines, batched steps
+//! and diffs through the Hush engine, with screenshot + click + type + key
+//! on the real screen as the fallback.
 
-use serde_json::{json, Value};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod host;
+mod hush;
+#[cfg(target_os = "linux")]
+mod office;
+mod session;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod signals;
+
+use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::process::{Command, Stdio};
 
 const NAME: &str = "desktop";
 
 fn manifest() -> Value {
+    let bg = json!({"type": "string", "description": "Act in this app's window in the background (window points)"});
+    let mut tools = hush::tools();
+    tools.extend([
+        json!({"name": "desktop_shot", "label": "Screenshot", "preview": "{app} · {path}",
+         "description": "Screenshot the screen (or a region) for apps without accessibility; with app, just its window.",
+         "parameters": {"type": "object", "properties": {
+            "app": bg, "path": {"type": "string"},
+            "x": {"type": "integer"}, "y": {"type": "integer"},
+            "w": {"type": "integer"}, "h": {"type": "integer"}}}}),
+        json!({"name": "desktop_click", "label": "Clicked", "preview": "{x}, {y} · {button} · {app}",
+         "description": "Click at coordinates (button: left|middle|right, clicks N), for canvases and games.",
+         "parameters": {"type": "object", "properties": {
+            "x": {"type": "integer"}, "y": {"type": "integer"},
+            "button": {"type": "string"}, "clicks": {"type": "integer"}, "app": bg},
+         "required": ["x","y"]}}),
+        json!({"name": "desktop_type", "label": "Typed", "preview": "{text|firstline} · {key} · {app}",
+         "description": "Type text at the focus, then optionally press a key chord.",
+         "parameters": {"type": "object", "properties": {
+            "text": {"type": "string"}, "key": {"type": "string"}, "app": bg},
+         "required": ["text"]}}),
+        json!({"name": "desktop_key", "label": "Pressed", "preview": "{key} · {app}",
+         "description": "Press a key or chord ('ctrl+s', 'Return', 'alt+Tab').",
+         "parameters": {"type": "object", "properties": {
+            "key": {"type": "string"}, "app": bg}, "required": ["key"]}}),
+        json!({"name": "desktop_windows", "label": "Listed windows",
+         "description": "List the windows on the user's screen.",
+         "parameters": {"type": "object", "properties": {}}}),
+    ]);
     json!({
         "name": NAME, "display_name": "Desktop",
         "version": env!("CARGO_PKG_VERSION"), "protocol": "1.1",
-        "tools": [
-            {"name": "desktop_shot", "label": "Screenshot", "preview": "{path}",
-             "description": "Screenshot the screen (or a region) to a PNG; returns the path — cat it to view.",
-             "parameters": {"type": "object", "properties": {
-                "path": {"type": "string"},
-                "x": {"type": "integer"}, "y": {"type": "integer"},
-                "w": {"type": "integer"}, "h": {"type": "integer"}}}},
-            {"name": "desktop_click", "label": "Clicked", "preview": "{x}, {y} · {button}",
-             "description": "Click at screen coordinates (button: left|middle|right, clicks N).",
-             "parameters": {"type": "object", "properties": {
-                "x": {"type": "integer"}, "y": {"type": "integer"},
-                "button": {"type": "string"}, "clicks": {"type": "integer"}},
-             "required": ["x","y"]}},
-            {"name": "desktop_type", "label": "Typed", "preview": "{text|firstline} · {key}",
-             "description": "Type text at the current focus, then optionally press keys (e.g. 'Return', 'ctrl+s').",
-             "parameters": {"type": "object", "properties": {
-                "text": {"type": "string"},
-                "key": {"type": "string", "description": "optional key chord after typing"}},
-             "required": ["text"]}},
-            {"name": "desktop_key", "label": "Pressed", "preview": "{key}",
-             "description": "Press a key or chord (X11 syntax: 'ctrl+s', 'Return', 'alt+Tab').",
-             "parameters": {"type": "object", "properties": {
-                "key": {"type": "string"}}, "required": ["key"]}},
-            {"name": "desktop_windows", "label": "Listed windows",
-             "description": "List visible windows (title — geometry) where the platform supports it.",
-             "parameters": {"type": "object", "properties": {}}},
-        ],
+        "tools": tools,
         "description": "see and control the desktop",
         "commands": ["/desktop"], "subcommands": ["desktop"],
-        "command_descriptions": {"/desktop": "see and act on the desktop: screenshot, click, type"},
+        "command_descriptions": {"/desktop": "see and act on desktop apps in the background"},
     })
 }
 
@@ -118,9 +129,16 @@ fn shot(a: &Value) -> Result<Value, String> {
     let dir = state_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = a["path"].as_str().map(str::to_string).unwrap_or_else(|| {
-        dir.join(format!("screen-{}.png", std::process::id()))
-            .display()
-            .to_string()
+        dir.join(format!(
+            "screen-{}-{}.png",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0)
+        ))
+        .display()
+        .to_string()
     });
     if is_macos() {
         let mut args = vec!["-x".to_string()];
@@ -169,11 +187,14 @@ fn shot(a: &Value) -> Result<Value, String> {
                 .into(),
         );
     }
-    if !std::path::Path::new(&path).exists() {
-        return Err("backend produced no image".into());
+    let png = std::fs::read(&path).map_err(|_| "backend produced no image".to_string())?;
+    if png.len() > 7 << 20 {
+        return Ok(
+            json!({"content": format!("screenshot → {path} (too big to attach; crop with x,y,w,h)")}),
+        );
     }
     Ok(json!({"content": format!("screenshot → {path}"),
-              "images": [{"path": path}]}))
+              "images": [{"mime": "image/png", "data_base64": hush::base64(&png)}]}))
 }
 
 fn click(a: &Value) -> Result<String, String> {
@@ -340,7 +361,133 @@ fn windows() -> Result<String, String> {
     Err("no window backend — install xdotool or wmctrl".into())
 }
 
-fn tool(name: &str, args: &Value) -> Value {
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn limits() -> Result<hush_core::Limits, String> {
+    let path = state_dir().join("limits");
+    match std::fs::read_to_string(&path) {
+        Ok(text) => hush_core::Limits::parse(&text).map_err(|mistake| {
+            format!(
+                "{} has a mistake, so desktop won't run until it's fixed: {mistake}",
+                path.display()
+            )
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(hush_core::Limits::default()),
+        Err(e) => Err(format!("couldn't read {}: {e}", path.display())),
+    }
+}
+
+fn background(name: &str, a: &Value) -> Option<Result<(&'static str, Value), String>> {
+    let app = a["app"].as_str().filter(|s| !s.is_empty())?;
+    let act = |steps: Vec<String>| Ok(("desktop_act", json!({"app": app, "steps": steps})));
+    Some(match name {
+        "desktop_shot" if ["x", "y", "w", "h"].iter().any(|k| a.get(*k).is_some()) => Err(
+            "x,y,w,h crop the screen; for part of an app's window use desktop_see with a ref"
+                .into(),
+        ),
+        "desktop_shot" => Ok(("desktop_see", json!({"app": app}))),
+        "desktop_click" => {
+            let (Some(x), Some(y)) = (a["x"].as_f64(), a["y"].as_f64()) else {
+                return Some(Err("x and y required".into()));
+            };
+            let clicks = a["clicks"].as_u64().unwrap_or(1).clamp(1, 10);
+            let verb = match (a["button"].as_str().unwrap_or("left"), clicks) {
+                ("middle", _) => {
+                    return Some(Err("middle clicks only work on the screen; drop app".into()));
+                }
+                ("right", _) => "right",
+                (_, 2) => "double",
+                _ => "click",
+            };
+            let n = if verb == "double" { 1 } else { clicks };
+            act((0..n).map(|_| format!("{verb} {x},{y}")).collect())
+        }
+        "desktop_type" => {
+            let Some(text) = a["text"].as_str() else {
+                return Some(Err("text required".into()));
+            };
+            let mut steps = vec![format!("type {}", hush::quote(text))];
+            if let Some(k) = a["key"].as_str().filter(|k| !k.is_empty()) {
+                steps.push(format!("key {k}"));
+            }
+            act(steps)
+        }
+        "desktop_key" => match a["key"].as_str() {
+            Some(k) => act(vec![format!("key {k}")]),
+            None => Err("key required".into()),
+        },
+        _ => return None,
+    })
+}
+
+#[cfg(target_os = "linux")]
+type Os = hush_linux::LinuxPlatform;
+#[cfg(target_os = "macos")]
+type Os = hush_macos::MacPlatform;
+
+#[cfg(target_os = "linux")]
+fn platform() -> Result<Os, String> {
+    Ok(hush_linux::LinuxPlatform::new())
+}
+
+#[cfg(target_os = "macos")]
+fn platform() -> Result<Os, String> {
+    if let Ok(program) = std::env::current_exe() {
+        hush_macos::use_lane_program(program);
+    }
+    hush_macos::MacPlatform::new().map_err(|e| e.to_string())
+}
+
+#[derive(Default)]
+struct Desk {
+    agent: String,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    client: host::Client,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    local: Option<hush_engine::Engine<Os>>,
+}
+
+impl Desk {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn call(&mut self, name: &str, args: &Value) -> Value {
+        let agent = if self.agent.is_empty() {
+            "another gray session"
+        } else {
+            &self.agent
+        };
+        if std::env::var_os("GRAY_DESKTOP_NO_HOST").is_none()
+            && let Some(reply) = self.client.call(agent, name, args)
+        {
+            return reply;
+        }
+        let engine = match &mut self.local {
+            Some(engine) => engine,
+            None => match platform() {
+                Ok(p) => self.local.insert(hush_engine::Engine::new(p)),
+                Err(e) => return json!({"content": e, "is_error": true}),
+            },
+        };
+        match limits() {
+            Ok(l) => engine.set_limits(l),
+            Err(e) => return json!({"content": e, "is_error": true}),
+        }
+        hush::call(engine, name, args)
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    fn call(&mut self, name: &str, _args: &Value) -> Value {
+        json!({"content": format!("{name}: no accessibility backend here; desktop's engine runs on Linux and macOS"), "is_error": true})
+    }
+}
+
+fn tool(desk: &mut Desk, name: &str, args: &Value) -> Value {
+    if hush::TOOLS.contains(&name) {
+        return json!({"result": desk.call(name, args)});
+    }
+    match background(name, args) {
+        Some(Ok((routed, a))) => return json!({"result": desk.call(routed, &a)}),
+        Some(Err(e)) => return json!({"result": {"content": e, "is_error": true}}),
+        None => {}
+    }
     if cfg!(windows) {
         return json!({"result": {"content": format!(
             "{name}: no Windows backend — desktop automation needs Linux (X11/Wayland) or macOS"),
@@ -362,7 +509,7 @@ fn tool(name: &str, args: &Value) -> Value {
 
 fn status() -> String {
     format!(
-        "desktop\n  os: {}\n  shot: {}\n  input: {}",
+        "Gray Computer Use\n  os: {}\n  shot: {}\n  input: {}",
         if is_macos() {
             "macOS"
         } else if cfg!(windows) {
@@ -401,7 +548,8 @@ fn status() -> String {
 
 fn usage() -> String {
     format!(
-        "desktop — screen control.\n  \
+        "Gray Computer Use\n  \
+        desktop session APP       Sonnet 5.5 High, one task per line; /quit to exit\n  \
         desktop status            backend probe\n  \
         desktop windows           list visible windows\n  \
         desktop shot [path]       screenshot → PNG path\n  \
@@ -452,6 +600,7 @@ fn cli(argv: &[String]) -> Result<String, String> {
 fn sidecar() -> std::io::Result<()> {
     let stdin = std::io::stdin();
     let mut out = std::io::stdout().lock();
+    let mut desk = Desk::default();
     for line in stdin.lock().lines() {
         let line = line?;
         let Ok(v) = serde_json::from_str::<Value>(&line) else {
@@ -465,7 +614,13 @@ fn sidecar() -> std::io::Result<()> {
                 let reply = if method == "plugin/manifest" {
                     json!({"id": id, "result": manifest()})
                 } else if method == "tool/call" {
+                    if desk.agent.is_empty()
+                        && let Some(sid) = v["params"]["session"]["id"].as_str()
+                    {
+                        desk.agent = format!("gray session {}", &sid[..sid.len().min(8)]);
+                    }
                     let mut r = tool(
+                        &mut desk,
                         v["params"]["name"].as_str().unwrap_or(""),
                         &v["params"]["args"],
                     );
@@ -507,7 +662,33 @@ fn main() {
             let _ = sidecar();
         }
         Some("status") => println!("{}", status()),
-        Some("-h" | "--help" | "help") => println!("{}", status()),
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        Some("host") => {
+            signals::clean_up_on_exit();
+            if let Err(e) = platform().and_then(host::serve) {
+                eprintln!("desktop host: {e}");
+                std::process::exit(1);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        Some("lane-display") => {
+            if let Err(e) = hush_macos::serve_lane_display() {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        Some("-h" | "--help" | "help") => println!("{}", usage()),
+        Some("session") => {
+            if let Err(e) = args
+                .get(1)
+                .filter(|_| args.len() == 2)
+                .ok_or_else(|| "usage: gray desktop session APP".to_string())
+                .and_then(|app| session::session(app))
+            {
+                eprintln!("{e}");
+                std::process::exit(1)
+            }
+        }
         _ => {
             if args.is_empty() {
                 if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
