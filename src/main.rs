@@ -50,6 +50,7 @@ fn manifest() -> Value {
         "name": NAME, "display_name": "Desktop",
         "version": env!("CARGO_PKG_VERSION"), "protocol": "1.1",
         "tools": tools,
+        "description": "see and control the desktop",
         "commands": ["/desktop"], "subcommands": ["desktop"],
         "command_descriptions": {"/desktop": "see and act on desktop apps in the background"},
     })
